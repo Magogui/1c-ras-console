@@ -6,9 +6,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -30,8 +32,11 @@ import javafx.scene.control.TextField;
 import javafx.scene.input.MouseButton;
 
 /**
- * Таблица объектов API с колонками {@link Col}: поиск по всем колонкам, сортировка,
+ * Таблица объектов API с колонками {@link Col}: поиск по всем колонкам, сортировка, отборы по условиям,
  * подсветка строк, экспорт видимых строк в CSV. При обновлении сохраняет выделение по ключу.
+ * <p>
+ * Отборы ({@link FilterRule}) задаются из {@link FilterBar} или из контекстного меню ячейки.
+ * Условия по одной колонке складываются по «И»; поиск по тексту действует вместе с ними.
  */
 public final class EntityTable<T> {
 
@@ -45,12 +50,7 @@ public final class EntityTable<T> {
     private Function<T, String> rowStyle;
     private Consumer<T> onDoubleClick;
     private String filterText = "";
-
-    /** Отбор по значению колонки: равно (или не равно) показанному тексту ячейки. */
-    private record Cond(Col<?> col, String text, boolean exclude) {
-    }
-
-    private final List<Cond> conds = new ArrayList<>();
+    private final List<FilterRule> rules = new ArrayList<>();
     private final java.util.Map<Col<T>, TableColumn<T, Object>> columns = new java.util.LinkedHashMap<>();
     private final List<Runnable> filterListeners = new ArrayList<>();
     /** Ячейка, по которой последний раз щёлкнули (для пунктов отбора в контекстном меню). */
@@ -174,10 +174,10 @@ public final class EntityTable<T> {
     }
 
     private void applyFilter() {
-        filtered.setPredicate(filterText.isEmpty() && conds.isEmpty() ? t -> true : t -> matchesConds(t) && matches(t));
+        filtered.setPredicate(filterText.isEmpty() && rules.isEmpty() ? t -> true : t -> matchesRules(t) && matches(t));
         // значок воронки у колонок с отбором
         for (java.util.Map.Entry<Col<T>, TableColumn<T, Object>> e : columns.entrySet()) {
-            boolean on = conds.stream().anyMatch(c -> c.col() == e.getKey());
+            boolean on = rules.stream().anyMatch(c -> c.column().equals(e.getKey().title()));
             e.getValue().setGraphic(on ? funnel() : null);
         }
         for (Runnable r : filterListeners) r.run();
@@ -190,31 +190,97 @@ public final class EntityTable<T> {
         return p;
     }
 
-    /** Текст ячейки так, как он показан в таблице (по нему и сравнивается отбор). */
+    /** Колонка по названию (в отборах хранится название, а не ссылка на объект). */
+    private Col<T> colByTitle(String title) {
+        for (Col<T> c : cols) if (c.title().equals(title)) return c;
+        return null;
+    }
+
+    /** Текст ячейки так, как он показан в таблице (по нему сравниваются текстовые условия). */
     private static <T> String cellText(Col<T> c, T t) {
         Object v = value(c, t);
         return v == null ? "" : String.valueOf(c.text().apply(v));
     }
 
     @SuppressWarnings("unchecked")
-    private boolean matchesConds(T t) {
-        for (Cond k : conds) {
-            boolean eq = cellText((Col<T>) k.col(), t).equals(k.text());
-            if (eq == k.exclude()) return false;
+    private boolean matchesRules(T t) {
+        for (FilterRule r : rules) {
+            Col<T> c = colByTitle(r.column());
+            if (c == null) continue; // отбор сохранён для другой таблицы — не мешает
+            if (!r.matches(value(c, t), cellText(c, t))) return false;
         }
         return true;
     }
 
-    private void addCond(Col<T> col, String text, boolean exclude) {
-        conds.removeIf(k -> k.col() == col && k.text().equals(text));
-        conds.add(new Cond(col, text, exclude));
+    /** Действующие отборы (копия списка). */
+    public List<FilterRule> rules() {
+        return new ArrayList<>(rules);
+    }
+
+    /** Заменить все отборы (поиск по тексту не трогается). Возвращает число условий с неизвестной колонкой. */
+    public int setRules(List<FilterRule> list) {
+        rules.clear();
+        int skipped = 0;
+        for (FilterRule r : list) {
+            if (r == null) continue;
+            if (colByTitle(r.column()) == null) skipped++;
+            else rules.add(r);
+        }
+        applyFilter();
+        return skipped;
+    }
+
+    /** Добавить условие к действующим. */
+    public void addRule(FilterRule rule) {
+        if (rule == null || colByTitle(rule.column()) == null) return;
+        rules.add(rule);
         applyFilter();
     }
 
-    /** Снять все отборы по значению (поиск по тексту не трогается). */
-    public void clearConds() {
-        conds.clear();
+    /** Убрать условие по номеру в {@link #rules()}. */
+    public void removeRule(int index) {
+        if (index < 0 || index >= rules.size()) return;
+        rules.remove(index);
         applyFilter();
+    }
+
+    /** Снять все отборы по условиям (поиск по тексту не трогается). */
+    public void clearRules() {
+        if (rules.isEmpty()) return;
+        rules.clear();
+        applyFilter();
+    }
+
+    /** Названия колонок в порядке показа. */
+    public List<String> columnTitles() {
+        List<String> titles = new ArrayList<>();
+        for (TableColumn<T, ?> c : table.getColumns()) titles.add(c.getText());
+        return titles;
+    }
+
+    /** Различные значения колонки (для подсказки при вводе условия), без пустых. */
+    public List<String> distinctValues(String columnTitle, int limit) {
+        Col<T> c = colByTitle(columnTitle);
+        if (c == null) return List.of();
+        Set<String> set = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (T t : source) {
+            String s = cellText(c, t).trim();
+            if (!s.isEmpty()) set.add(s);
+            if (set.size() >= limit) break;
+        }
+        return new ArrayList<>(set);
+    }
+
+    /** Есть ли в колонке числа (тогда ей доступны условия «больше», «меньше» и т. п.). */
+    public boolean numericColumn(String columnTitle) {
+        Col<T> c = colByTitle(columnTitle);
+        if (c == null) return false;
+        int n = 0;
+        for (T t : source) {
+            if (value(c, t) instanceof Number) return true;
+            if (++n >= 25) break;
+        }
+        return false;
     }
 
     /**
@@ -252,22 +318,22 @@ public final class EntityTable<T> {
         if (col != null && row != null) {
             String text = cellText(col, row);
             String shown = text.isEmpty() ? "(пусто)" : text.length() > 40 ? text.substring(0, 39) + "…" : text;
-            items.add(item("Отбор: «" + col.title() + "» = " + shown, () -> addCond(col, text, false)));
-            items.add(item("Исключить: «" + col.title() + "» ≠ " + shown, () -> addCond(col, text, true)));
+            items.add(item("Отбор: «" + col.title() + "» = " + shown, () -> addRule(FilterRule.of(col.title(), FilterRule.Op.EQ, text))));
+            items.add(item("Исключить: «" + col.title() + "» ≠ " + shown, () -> addRule(FilterRule.of(col.title(), FilterRule.Op.NE, text))));
             items.add(item("Копировать значение", () -> {
                 javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
                 cc.putString(text);
                 javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
             }));
-            if (conds.stream().anyMatch(k -> k.col() == col)) {
+            if (rules.stream().anyMatch(k -> k.column().equals(col.title()))) {
                 items.add(item("Снять отбор по «" + col.title() + "»", () -> {
-                    conds.removeIf(k -> k.col() == col);
+                    rules.removeIf(k -> k.column().equals(col.title()));
                     applyFilter();
                 }));
             }
         }
-        if (!conds.isEmpty()) {
-            items.add(item("Снять все отборы (" + conds.size() + ")", this::clearConds));
+        if (!rules.isEmpty()) {
+            items.add(item("Снять все отборы (" + rules.size() + ")", this::clearRules));
         }
         return items;
     }
@@ -275,9 +341,9 @@ public final class EntityTable<T> {
     /** Описание действующих отборов: «Пользователь = ИвановАА; ИБ ≠ buh». */
     public String condsText() {
         StringBuilder sb = new StringBuilder();
-        for (Cond k : conds) {
+        for (FilterRule r : rules) {
             if (sb.length() > 0) sb.append("; ");
-            sb.append(k.col().title()).append(k.exclude() ? " ≠ " : " = ").append(k.text().isEmpty() ? "(пусто)" : k.text());
+            sb.append(r.describe());
         }
         return sb.toString();
     }
@@ -329,7 +395,7 @@ public final class EntityTable<T> {
     }
 
     public boolean isFiltered() {
-        return !filterText.isEmpty() || !conds.isEmpty();
+        return !filterText.isEmpty() || !rules.isEmpty();
     }
 
     /**
@@ -398,7 +464,7 @@ public final class EntityTable<T> {
 
     /** Экспорт видимых строк в CSV (UTF-8 с BOM, разделитель «;» — открывается в Excel). */
     public void exportCsv(Path file) throws IOException {
-        StringBuilder sb = new StringBuilder("﻿");
+        StringBuilder sb = new StringBuilder("\ufeff");
         List<TableColumn<T, ?>> visibleCols = new ArrayList<>();
         for (TableColumn<T, ?> tc : table.getColumns()) if (tc.isVisible()) visibleCols.add(tc);
         for (int i = 0; i < visibleCols.size(); i++) {

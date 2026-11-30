@@ -161,3 +161,30 @@
 .button.clear-filter {
     -fx-base: #dce8f8;
 }
+
+/* Условия отбора под таблицей: строка «Отбор… / Сохранённые / чипы / Сбросить» */
+.filter-bar {
+    -fx-padding: 2 6 4 6;
+}
+
+.filter-chip {
+    -fx-background-color: #e3edfb;
+    -fx-background-radius: 10;
+    -fx-border-color: #b9cfee;
+    -fx-border-radius: 10;
+    -fx-padding: 1 3 1 8;
+}
+
+.filter-chip .label {
+    -fx-text-fill: #1f4a80;
+}
+
+.button.filter-chip-close {
+    -fx-background-color: transparent;
+    -fx-padding: 0 4 0 4;
+    -fx-text-fill: #4b6d99;
+}
+
+.button.filter-chip-close:hover {
+    -fx-background-color: #c9dcf5;
+}

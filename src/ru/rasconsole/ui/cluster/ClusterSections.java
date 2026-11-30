@@ -79,6 +79,7 @@ public final class ClusterSections {
     /** Источник списка всех соединений консоли (для копирования настроек между кластерами). */
     public static void setConnections(java.util.function.Supplier<List<RasConnection>> s) {
         CopySettings.connections = s;
+        AllSessions.setConnections(s);
     }
 
     /** Узел кластера. {@code onChanged} вызывается после удаления кластера (обновить список на сервере). */
@@ -122,7 +123,8 @@ public final class ClusterSections {
         list.add(workingServers());
         list.add(infoBases());
         list.add(processes("Рабочие процессы", c -> c.getWorkingProcesses(cid)));
-        list.add(sessions("Сеансы", cs, c -> c.getSessions(cid)));
+        list.add(sessions("Сеансы", cs, c -> c.getSessions(cid))
+            .action("Все серверы…", Sel.NONE, (sel, n) -> AllSessions.openAll()));
         list.add(heavySessions());
         list.add(new SessionGroups(ctx));
         list.add(new LockChains(ctx));

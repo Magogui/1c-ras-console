@@ -73,6 +73,7 @@ public final class MainWindow implements ServerNode.Owner {
         ru.rasconsole.ui.cluster.ClusterSections.setFavorites(favorites);
         ru.rasconsole.ui.cluster.ClusterSections.setMonitor(monitor);
         ru.rasconsole.ui.cluster.Scheduler.init(store.dir(), () -> servers.stream().map(ServerNode::conn).toList());
+        ru.rasconsole.ui.cluster.AllSessions.setConnections(() -> servers.stream().map(ServerNode::conn).toList());
 
         rootItem = new NodeTreeItem(new RootNode());
         tree = new TreeView<>(rootItem);
@@ -163,6 +164,8 @@ public final class MainWindow implements ServerNode.Owner {
             if (scene != null) {
                 scene.windowProperty().addListener((o2, w0, w) -> Dialogs.setOwner(w));
                 scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F5), this::refreshSelected);
+                scene.getAccelerators().put(new KeyCodeCombination(KeyCode.S, javafx.scene.input.KeyCombination.SHORTCUT_DOWN,
+                    javafx.scene.input.KeyCombination.SHIFT_DOWN), this::allSessions);
                 // закладки: Ctrl+1…9 — перейти, Ctrl+Shift+1…9 — поставить; Ctrl+E — недавние
                 for (int i = 1; i <= 9; i++) {
                     int n = i;
@@ -372,6 +375,7 @@ public final class MainWindow implements ServerNode.Owner {
         });
         newTab.setAccelerator(new KeyCodeCombination(KeyCode.T, javafx.scene.input.KeyCombination.SHORTCUT_DOWN));
         action.getItems().addAll(refresh, newTab, new SeparatorMenuItem(),
+            ConsoleNode.item("Сеансы на всех серверах…", this::allSessions),
             ConsoleNode.item("Отчёт по серверам (Excel/HTML)…", this::report),
             ConsoleNode.item("Диагностика сети…", this::netDiag),
             ConsoleNode.item("Запланированные работы…", ru.rasconsole.ui.cluster.Scheduler::showTasks),
@@ -389,6 +393,11 @@ public final class MainWindow implements ServerNode.Owner {
         rebuildGoMenu();
         Buttons.decorateMenu(List.of(file, action, help));
         return new MenuBar(file, action, goMenu, help);
+    }
+
+    /** Сеансы всех серверов в одном окне; двойной щелчок открывает сеанс в дереве. */
+    private void allSessions() {
+        ru.rasconsole.ui.cluster.AllSessions.open(() -> servers.stream().map(ServerNode::conn).toList(), this::openClusterChild);
     }
 
     /** Диагностика сети: выбранный в дереве сервер (или его потомок), иначе спросить адрес. */

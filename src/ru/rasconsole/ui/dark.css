@@ -148,3 +148,21 @@
 .button.clear-filter {
     -fx-base: #2f4560;
 }
+
+.filter-chip {
+    -fx-background-color: #2f4560;
+    -fx-border-color: #3d5c85;
+}
+
+.filter-chip .label {
+    -fx-text-fill: #cfe0f5;
+}
+
+.button.filter-chip-close {
+    -fx-background-color: transparent;
+    -fx-text-fill: #9fb6d0;
+}
+
+.button.filter-chip-close:hover {
+    -fx-background-color: #3d5c85;
+}

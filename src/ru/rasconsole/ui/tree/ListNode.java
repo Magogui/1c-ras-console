@@ -209,7 +209,7 @@ public final class ListNode<T> extends ConsoleNode {
         final BorderPane root = new BorderPane();
         final EntityTable<T> table = new EntityTable<>(cols, key);
         final Label count = new Label();
-        final Button clearConds = new Button();
+        final ru.rasconsole.ui.table.FilterBar filters = new ru.rasconsole.ui.table.FilterBar(table, title);
         TextField filter;
         final Timeline timer = new Timeline();
         final List<Runnable> enablers = new ArrayList<>();
@@ -249,11 +249,7 @@ public final class ListNode<T> extends ConsoleNode {
             HBox.setHgrow(spacer, Priority.ALWAYS);
             javafx.scene.layout.HBox auto = ru.rasconsole.ui.AutoRefresh.control(timer, this::reload, "autorefresh.list", 5,
                 autoRefreshDefault);
-            clearConds.setOnAction(e -> table.clearConds());
-            clearConds.getStyleClass().add("clear-filter");
-            clearConds.setVisible(false);
-            clearConds.setManaged(false);
-            ToolBar bar2 = new ToolBar(filter, csv, clearConds, spacer, count, new Separator(), auto);
+            ToolBar bar2 = new ToolBar(filter, csv, spacer, count, new Separator(), auto);
 
             table.view().getSelectionModel().getSelectedItems().addListener(
                 (javafx.collections.ListChangeListener<T>) c -> enablers.forEach(Runnable::run));
@@ -311,7 +307,7 @@ public final class ListNode<T> extends ConsoleNode {
             Label header = new Label(title);
             header.getStyleClass().add("view-title");
             header.setPadding(new Insets(6, 8, 2, 8));
-            root.setTop(new javafx.scene.layout.VBox(header, bar, bar2));
+            root.setTop(new javafx.scene.layout.VBox(header, bar, bar2, filters.node()));
             root.setCenter(table.view());
             root.setUserData(this);
             // остановить таймер, когда вид убран с экрана
@@ -374,11 +370,6 @@ public final class ListNode<T> extends ConsoleNode {
                 : "Всего: " + table.total());
             String conds = table.condsText();
             count.setTooltip(conds.isEmpty() ? null : new javafx.scene.control.Tooltip("Отбор: " + conds));
-            clearConds.setVisible(!conds.isEmpty());
-            clearConds.setManaged(!conds.isEmpty());
-            int n = conds.isEmpty() ? 0 : conds.split("; ").length;
-            clearConds.setText("Снять отборы (" + n + ")");
-            clearConds.setTooltip(conds.isEmpty() ? null : new javafx.scene.control.Tooltip("Отбор: " + conds));
         }
 
         void exportCsv() {
