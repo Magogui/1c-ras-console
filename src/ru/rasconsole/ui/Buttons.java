@@ -57,6 +57,10 @@ public final class Buttons {
     private static final String POWER = "M8 2v5.5M4.6 4.3a5 5 0 1 0 6.8 0";
     private static final String UP = "M8 13V3M4 7l4-4 4 4";
     private static final String DOWN = "M8 3v10M4 9l4 4 4-4";
+    /** Свернуть всё дерево: линия-корень и стрелка к ней. */
+    private static final String COLLAPSE = "M2.5 3.5h11M4 11.5l4-4 4 4";
+    /** Развернуть всё дерево: та же линия-корень, стрелка от неё вниз. */
+    private static final String EXPAND = "M2.5 3.5h11M4 7.5l4 4 4-4";
     private static final String STAR = "M8 1.8l1.9 4 4.3.5-3.2 3 .9 4.3L8 11.4l-3.9 2.2.9-4.3-3.2-3 4.3-.5z";
     private static final String EYE = "M1.5 8s2.5-4.5 6.5-4.5 6.5 4.5 6.5 4.5-2.5 4.5-6.5 4.5S1.5 8 1.5 8zM6 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0";
     private static final String CHART = "M2.5 13.5h11M4.5 11V8M8 11V4.5M11.5 11V6.5";
@@ -112,6 +116,8 @@ public final class Buttons {
         if (t.startsWith("список баз")) return new Kind(LIST, false, null);
         if (t.startsWith("экспорт")) return new Kind(DOWNLOAD, false, null);
         if (t.startsWith("импорт")) return new Kind(UPLOAD, false, null);
+        if (t.startsWith("свернуть")) return new Kind(COLLAPSE, false, null);
+        if (t.startsWith("развернуть")) return new Kind(EXPAND, false, null);
         if (t.startsWith("выше")) return new Kind(UP, false, null);
         if (t.startsWith("ниже")) return new Kind(DOWN, false, null);
         if (t.contains("избранное")) return new Kind(STAR, true, null);
