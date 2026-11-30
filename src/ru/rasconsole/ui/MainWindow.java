@@ -48,6 +48,10 @@ public final class MainWindow implements ServerNode.Owner {
     private final List<ServerNode> servers = new ArrayList<>();
     private final NodeTreeItem rootItem;
     private final TreeView<ConsoleNode> tree;
+    /** Путь последнего выбранного узла (переживает сворачивание дерева). */
+    private String lastSelectedPath;
+    /** Путь узла, выбранного перед нажатием «Свернуть»: его возвращает «Развернуть». */
+    private String savedSelection;
 
     public MainWindow(ServerStore store) {
         this(store, RasConnection::new);
@@ -114,6 +118,9 @@ public final class MainWindow implements ServerNode.Owner {
             tabs.getSelectionModel().select(mainTab);
             showDetail(now);
             rememberRecent(now);
+            // запомним последний выбранный узел: после сворачивания выделение сбрасывается,
+            // и «Развернуть» возвращает пользователя туда, где он был
+            if (now != null && now.getValue() != null) lastSelectedPath = pathOf(now);
         });
         // средняя кнопка мыши по узлу — открыть в новой вкладке
         tree.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> {
@@ -141,7 +148,7 @@ public final class MainWindow implements ServerNode.Owner {
         HBox searchRow = new HBox(4, treeSearch, everywhere);
         HBox.setHgrow(treeSearch, Priority.ALWAYS);
         searchRow.setPadding(new Insets(4));
-        VBox left = new VBox(new ToolBar(add, imp, exp), searchRow, tree);
+        VBox left = new VBox(new ToolBar(add, imp, exp), searchRow, tree, treeButtons());
         Buttons.decorateAll(left);
         VBox.setVgrow(tree, Priority.ALWAYS);
 
@@ -194,6 +201,89 @@ public final class MainWindow implements ServerNode.Owner {
         tree.getSelectionModel().select(rootItem);
         restoreTreeState();
         checkAllServers();
+    }
+
+    /** Кнопки, закреплённые внизу дерева: свернуть и развернуть всё дерево. */
+    private Node treeButtons() {
+        Button collapse = new Button("Свернуть");
+        collapse.setTooltip(new javafx.scene.control.Tooltip("Свернуть всё дерево — останутся только группы и серверы"));
+        collapse.setOnAction(e -> collapseTree());
+        Button expand = new Button("Развернуть");
+        expand.setTooltip(new javafx.scene.control.Tooltip("Развернуть всё дерево; данные подгружаются по мере раскрытия"));
+        expand.setOnAction(e -> expandTree());
+        HBox bar = new HBox(6, collapse, expand);
+        bar.setPadding(new Insets(4, 6, 6, 6));
+        bar.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        bar.getStyleClass().add("tree-bar");
+        return bar;
+    }
+
+    /** Свернуть все узлы: видны только группы и серверы (корень остаётся раскрытым). */
+    private void collapseTree() {
+        // запомнить узел до сворачивания: при скрытии выделение сбрасывается
+        TreeItem<ConsoleNode> selected = tree.getSelectionModel().getSelectedItem();
+        savedSelection = selected != null ? pathOf(selected) : lastSelectedPath;
+        List<TreeItem<ConsoleNode>> all = new ArrayList<>();
+        collect(rootItem, all);
+        for (TreeItem<ConsoleNode> it : all) {
+            if (it != rootItem) it.setExpanded(false);
+        }
+        Fx.status("Дерево свёрнуто — видны группы и серверы");
+    }
+
+    /** Развернуть всё дерево; дочерние узлы подгружаются по мере раскрытия. */
+    private void expandTree() {
+        // при загрузке узлов выделение может сброситься — вернём последний выбранный узел
+        TreeItem<ConsoleNode> selected = tree.getSelectionModel().getSelectedItem();
+        String selPath = selected != null ? pathOf(selected)
+            : (savedSelection != null ? savedSelection : lastSelectedPath);
+        Fx.status("Разворачиваю дерево…");
+        expandItem(rootItem);
+        waitTreeSettled(selPath, 0);
+    }
+
+    private void expandItem(TreeItem<ConsoleNode> item) {
+        if (!(item instanceof NodeTreeItem node) || node.isLeaf()) return;
+        if (!node.isExpanded()) node.setExpanded(true);
+        whenChildrenLoaded(node, 50, () -> {
+            for (TreeItem<ConsoleNode> child : node.getChildren()) expandItem(child);
+        });
+    }
+
+    /** Дети узла загружаются асинхронно — дождаться и продолжить. */
+    private void whenChildrenLoaded(NodeTreeItem node, int tries, Runnable then) {
+        if (node.isLoaded() || node.isLeaf()) {
+            then.run();
+            return;
+        }
+        if (tries <= 0) return;
+        javafx.animation.PauseTransition p = new javafx.animation.PauseTransition(javafx.util.Duration.millis(200));
+        p.setOnFinished(e -> whenChildrenLoaded(node, tries - 1, then));
+        p.play();
+    }
+
+    /** Сообщить о готовности, когда все раскрытые узлы загрузят детей, и вернуть выделение. */
+    private void waitTreeSettled(String selPath, int tries) {
+        if (tries > 40) return;
+        if (treeSettled()) {
+            if (selPath != null && !selPath.isEmpty()) {
+                walk(rootItem, List.of(selPath.split("\t")), 1, it -> tree.getSelectionModel().select(it));
+            }
+            Fx.status("Дерево развёрнуто");
+            return;
+        }
+        javafx.animation.PauseTransition p = new javafx.animation.PauseTransition(javafx.util.Duration.millis(400));
+        p.setOnFinished(e -> waitTreeSettled(selPath, tries + 1));
+        p.play();
+    }
+
+    private boolean treeSettled() {
+        List<TreeItem<ConsoleNode>> all = new ArrayList<>();
+        collect(rootItem, all);
+        for (TreeItem<ConsoleNode> it : all) {
+            if (it instanceof NodeTreeItem n && n.isExpanded() && !n.isLeaf() && !n.isLoaded()) return false;
+        }
+        return true;
     }
 
     /** При запуске проверить связь со всеми серверами в фоне: пока идёт проверка, они показаны «проверка связи…». */
@@ -661,6 +751,8 @@ public final class MainWindow implements ServerNode.Owner {
     }
 
     private void showDetail(TreeItem<ConsoleNode> item) {
+        // при перезагрузке дерева выделение на миг пропадает — не сбрасываем открытую панель
+        if (item == null || item.getValue() == null) return;
         Node old = detail.getCenter();
         if (old != null && old.getUserData() instanceof ConsoleNode.Disposable d) d.dispose();
         Node view = null;

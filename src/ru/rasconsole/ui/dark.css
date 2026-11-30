@@ -149,6 +149,10 @@
     -fx-base: #2f4560;
 }
 
+.tree-bar {
+    -fx-border-color: #4a5260 transparent transparent transparent;
+}
+
 .filter-chip {
     -fx-background-color: #2f4560;
     -fx-border-color: #3d5c85;

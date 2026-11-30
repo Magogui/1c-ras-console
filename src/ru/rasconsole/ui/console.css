@@ -162,6 +162,12 @@
     -fx-base: #dce8f8;
 }
 
+/* Кнопки, закреплённые внизу дерева серверов */
+.tree-bar {
+    -fx-border-color: #c8d3e0 transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
 /* Условия отбора под таблицей: строка «Отбор… / Сохранённые / чипы / Сбросить» */
 .filter-bar {
     -fx-padding: 2 6 4 6;
